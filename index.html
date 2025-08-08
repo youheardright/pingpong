@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en" >
+<head>
+  <meta charset="UTF-8" />
+  <title>YHR Ping Pong Championship</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@700&display=swap');
+    html, body {
+      margin: 0; padding: 0; height: 100%; background: #000;
+      display: flex; justify-content: center; align-items: center;
+      font-family: 'Orbitron', monospace;
+      user-select: none;
+      overflow: hidden;
+      color: #fff;
+      position: relative;
+    }
+    #gameCanvas {
+      background: linear-gradient(180deg, #111 0%, #000 100%);
+      box-shadow:
+        0 0 8px #d4af37,
+        inset 0 0 6px #d4af37,
+        0 0 20px #d4af37 inset;
+      border: 3px solid #d4af37;
+      border-radius: 12px;
+      position: relative;
+      z-index: 10;
+      display: block;
+    }
+    #overlay {
+      position: absolute;
+      top: 0; left: 0;
+      width: 800px; height: 500px;
+      background: rgba(0,0,0,0.9);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      z-index: 20;
+      border-radius: 12px;
+      box-shadow:
+        0 0 20px #d4af37,
+        inset 0 0 15px #d4af37;
+      color: #d4af37;
+      user-select: text;
+    }
+    #overlay h1 {
+      font-size: 36px;
+      margin-bottom: 20px;
+      text-align: center;
+      text-shadow: 0 0 6px #d4af37;
+    }
+    #overlay input {
+      font-size: 24px;
+      padding: 10px;
+      width: 300px;
+      border: none;
+      border-radius: 8px;
+      text-align: center;
+      outline: none;
+      box-shadow: 0 0 8px #d4af37;
+      background: black;
+      color: #d4af37;
+      font-family: 'Orbitron', monospace;
+      margin-bottom: 20px;
+    }
+    #overlay button {
+      font-size: 24px;
+      padding: 10px 30px;
+      border: none;
+      border-radius: 8px;
+      background: #d4af37;
+      color: black;
+      font-weight: bold;
+      cursor: pointer;
+      box-shadow: 0 0 8px #d4af37;
+      transition: background 0.3s;
+    }
+    #overlay button:hover {
+      background: #b08b1e;
+    }
+    #pauseBtn {
+      position: absolute;
+      top: 15px;
+      right: 15px;
+      z-index: 30;
+      background: #d4af37;
+      border: none;
+      border-radius: 8px;
+      color: black;
+      font-family: 'Orbitron', monospace;
+      font-weight: bold;
+      font-size: 18px;
+      padding: 8px 18px;
+      cursor: pointer;
+      box-shadow: 0 0 8px #d4af37;
+      user-select: none;
+      transition: background 0.3s;
+      display: none;
+    }
+    #pauseBtn:hover {
+      background: #b08b1e;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gameCanvas" width="800" height="500"></canvas>
+
+  <button id="pauseBtn">Pause</button>
+
+  <div id="overlay">
+    <h1>Enter Player 1 Name</h1>
+    <input id="playerNameInput" type="text" maxlength="12" placeholder="Your Name" autofocus />
+    <button id="startBtn">Start Game</button>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const overlay = document.getElementById('overlay');
+    const playerNameInput = document.getElementById('playerNameInput');
+    const startBtn = document.getElementById('startBtn');
+    const pauseBtn = document.getElementById('pauseBtn');
+
+    const aiNames = ['GILLA', 'PHARAOH', 'TREX'];
+    let aiName = aiNames[Math.floor(Math.random() * aiNames.length)];
+
+    const paddleWidth = 15;
+    const paddleHeight = 100;
+    const ballRadius = 12;
+
+    let leftPaddleY = canvas.height / 2 - paddleHeight / 2;
+    let rightPaddleY = canvas.height / 2 - paddleHeight / 2;
+    let leftPaddleSpeed = 0;
+    const paddleSpeed = 6;
+    const leftPaddleSensitivity = paddleSpeed * 1.3; // 30% faster for Player 1
+
+    let ballX = canvas.width / 2;
+    let ballY = canvas.height / 2;
+    let ballSpeedX = 7 * (Math.random() > 0.5 ? 1 : -1);
+    let ballSpeedY = 5 * (Math.random() > 0.5 ? 1 : -1);
+
+    let leftScore = 0;
+    let rightScore = 0;
+
+    let player1Name = '';
+
+    let isPaused = false;
+    let isWaitingAfterGoal = false;
+
+    // Track who conceded last point to position ball
+    // 'left' or 'right', start neutral as center
+    let lastConceded = null;
+
+    function drawBackgroundText() {
+      ctx.save();
+      ctx.translate(canvas.width / 2, canvas.height * 0.6); // moved up from 0.8 to 0.6
+      ctx.rotate(-0.15);
+      ctx.font = '48px Orbitron, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(212, 175, 55, 0.12)';
+      ctx.shadowColor = 'rgba(212, 175, 55, 0.3)';
+      ctx.shadowBlur = 15;
+      ctx.fillText('🏆 YOU HEARD RIGHT 🏆', 0, 0);
+      ctx.fillText('PING PONG CHAMPIONSHIP', 0, 70);
+      ctx.restore();
+    }
+
+    function drawPitchCenter() {
+      const centerX = canvas.width / 2;
+      const centerY = canvas.height / 2;
+      const radius = 70;  // bigger circle
+
+      // Outer glowing circle - white now with lower glow
+      ctx.beginPath();
+      ctx.strokeStyle = '#fff';
+      ctx.shadowColor = '#fff';
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = 5;
+      ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Inner solid circle
+      ctx.beginPath();
+      ctx.fillStyle = 'rgba(255,255,255,0.3)';
+      ctx.arc(centerX, centerY, radius / 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function drawRect(x, y, w, h, color, glow = false) {
+      ctx.fillStyle = color;
+      if (glow) {
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 10;
+      } else {
+        ctx.shadowBlur = 0;
+      }
+      ctx.fillRect(x, y, w, h);
+      ctx.shadowBlur = 0;
+    }
+
+    function drawCircle(x, y, r, color, glow = false) {
+      ctx.fillStyle = color;
+      if (glow) {
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 12;
+      } else {
+        ctx.shadowBlur = 0;
+      }
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+
+    function drawNet() {
+      const netWidth = 4;
+      const netHeight = 20;
+      ctx.fillStyle = '#fff';  // white net
+      ctx.shadowColor = '#fff';
+      ctx.shadowBlur = 10;
+      for(let y = 0; y < canvas.height; y += 30){
+        ctx.fillRect(canvas.width / 2 - netWidth/2, y, netWidth, netHeight);
+      }
+      ctx.shadowBlur = 0;
+    }
+
+    function drawText(text, x, y, size=32, color='#eee', glowColor=null) {
+      ctx.font = `${size}px 'Orbitron', monospace`;
+      ctx.fillStyle = color;
+      if (glowColor) {
+        ctx.shadowColor = glowColor;
+        ctx.shadowBlur = 14;
+      } else {
+        ctx.shadowBlur = 0;
+      }
+      ctx.textAlign = 'center';
+      ctx.fillText(text, x, y);
+      ctx.shadowBlur = 0;
+    }
+
+    function resetBall() {
+      ballSpeedX = 7 * (Math.random() > 0.5 ? 1 : -1);
+      ballSpeedY = 5 * (Math.random() > 0.5 ? 1 : -1);
+      if (lastConceded === 'left') {
+        ballX = canvas.width * 0.75; // in front of right paddle (player who conceded)
+        ballY = rightPaddleY + paddleHeight / 2;
+        ballSpeedX = -Math.abs(ballSpeedX); // ball goes left to right paddle (AI)
+      } else if (lastConceded === 'right') {
+        ballX = canvas.width * 0.25; // in front of left paddle (player who conceded)
+        ballY = leftPaddleY + paddleHeight / 2;
+        ballSpeedX = Math.abs(ballSpeedX); // ball goes right to left paddle (AI)
+      } else {
+        ballX = canvas.width / 2;
+        ballY = canvas.height / 2;
+      }
+    }
+
+    function showGoalMessage(whoScored) {
+      return new Promise(resolve => {
+        draw();
+        drawText('GOAL!', canvas.width / 2, canvas.height / 2 - 40, 72, '#FFD700', '#FFA500');
+        drawText(whoScored + ' SCORES!', canvas.width / 2, canvas.height / 2 + 30, 48, '#FFD700', '#FFA500');
+        setTimeout(() => {
+          resolve();
+        }, 2000);
+      });
+    }
+
+    function update() {
+      if (isPaused || isWaitingAfterGoal) return;
+
+      // Move player paddle by current speed
+      leftPaddleY += leftPaddleSpeed;
+      if (leftPaddleY < 0) leftPaddleY = 0;
+      if (leftPaddleY + paddleHeight > canvas.height) leftPaddleY = canvas.height - paddleHeight;
+
+      // Simple AI: move right paddle towards ball
+      const rightPaddleCenter = rightPaddleY + paddleHeight / 2;
+      if (ballY < rightPaddleCenter - 15) {
+        rightPaddleY -= 6;
+      } else if (ballY > rightPaddleCenter + 15) {
+        rightPaddleY += 6;
+      }
+      if (rightPaddleY < 0) rightPaddleY = 0;
+      if (rightPaddleY + paddleHeight > canvas.height) rightPaddleY = canvas.height - paddleHeight;
+
+      // Move ball
+      ballX += ballSpeedX;
+      ballY += ballSpeedY;
+
+      // Ball collision top/bottom
+      if (ballY + ballRadius > canvas.height) {
+        ballY = canvas.height - ballRadius;
+        ballSpeedY = -ballSpeedY;
+      }
+      if (ballY - ballRadius < 0) {
+        ballY = ballRadius;
+        ballSpeedY = -ballSpeedY;
+      }
+
+      // Ball collision left paddle
+      if (ballX - ballRadius < paddleWidth) {
+        if (ballY > leftPaddleY && ballY < leftPaddleY + paddleHeight) {
+          ballX = paddleWidth + ballRadius;
+          ballSpeedX = -ballSpeedX * 1.1;
+          ballSpeedY += (Math.random() - 0.5) * 2;
+        } else {
+          // Right scores
+          lastConceded = 'left';
+          rightScore++;
+          isWaitingAfterGoal = true;
+          showGoalMessage(aiName).then(() => {
+            resetBall();
+            isWaitingAfterGoal = false;
+          });
+        }
+      }
+
+      // Ball collision right paddle
+      if (ballX + ballRadius > canvas.width - paddleWidth) {
+        if (ballY > rightPaddleY && ballY < rightPaddleY + paddleHeight) {
+          ballX = canvas.width - paddleWidth - ballRadius;
+          ballSpeedX = -ballSpeedX * 1.1;
+          ballSpeedY += (Math.random() - 0.5) * 2;
+        } else {
+          // Left scores
+          lastConceded = 'right';
+          leftScore++;
+          isWaitingAfterGoal = true;
+          showGoalMessage(player1Name).then(() => {
+            resetBall();
+            isWaitingAfterGoal = false;
+          });
+          // Switch AI name after AI concedes
+          aiName = aiNames[Math.floor(Math.random() * aiNames.length)];
+        }
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      drawBackgroundText();
+      drawPitchCenter();
+
+      drawNet();
+
+      // Paddles
+      drawRect(0, leftPaddleY, paddleWidth, paddleHeight, '#d4af37', true);
+      drawRect(canvas.width - paddleWidth, rightPaddleY, paddleWidth, paddleHeight, '#d4af37', true);
+
+      // Ball
+      drawCircle(ballX, ballY, ballRadius, '#d4af37', true);
+
+      // Scores
+      drawText(player1Name || 'YOU', canvas.width * 0.25, 70, 48, '#d4af37', '#fff');
+      drawText(aiName, canvas.width * 0.75, 70, 48, '#d4af37', '#fff');
+
+      drawText(leftScore, canvas.width * 0.25, 120, 64, '#d4af37', '#fff');
+      drawText(rightScore, canvas.width * 0.75, 120, 64, '#d4af37', '#fff');
+
+      if (isPaused) {
+        drawText('PAUSED', canvas.width / 2, canvas.height / 2, 72, '#d4af37', '#fff');
+      }
+    }
+
+    function gameLoop() {
+      update();
+      draw();
+      requestAnimationFrame(gameLoop);
+    }
+
+    // Controls
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowUp' || e.key.toLowerCase() === 'w') {
+        leftPaddleSpeed = -leftPaddleSensitivity;
+      }
+      if (e.key === 'ArrowDown' || e.key.toLowerCase() === 's') {
+        leftPaddleSpeed = leftPaddleSensitivity;
+      }
+      if (e.key === ' ') {
+        isPaused = !isPaused;
+        pauseBtn.style.display = isPaused ? 'none' : 'block';
+        e.preventDefault();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      if (
+        e.key === 'ArrowUp' || e.key.toLowerCase() === 'w' ||
+        e.key === 'ArrowDown' || e.key.toLowerCase() === 's'
+      ) {
+        leftPaddleSpeed = 0;
+      }
+    });
+
+    pauseBtn.addEventListener('click', () => {
+      isPaused = !isPaused;
+      pauseBtn.style.display = isPaused ? 'none' : 'block';
+    });
+
+    startBtn.addEventListener('click', () => {
+      const name = playerNameInput.value.trim();
+      if (name.length === 0) {
+        alert('Please enter your name!');
+        return;
+      }
+      player1Name = name.toUpperCase();
+      overlay.style.display = 'none';
+      pauseBtn.style.display = 'block';
+      resetBall();
+      gameLoop();
+    });
+
+    // Also allow enter key to start
+    playerNameInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        startBtn.click();
+      }
+    });
+
+  </script>
+</body>
+</html>
